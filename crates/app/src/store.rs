@@ -192,15 +192,18 @@ impl State {
     }
 }
 
-/// Remove mission files, the data folder and (on Windows) the executable.
-pub fn uninstall(state: &State, data_dir: &Path) -> Result<(), String> {
+/// Remove mission files, the data folder and, when `delete_exe` is set (Windows), the executable.
+pub fn uninstall(state: &State, data_dir: &Path, delete_exe: bool) -> Result<(), String> {
     for f in state.owned_files() {
         std::fs::remove_file(&f).map_err(|e| format!("removing {}: {e}", f.display()))?;
     }
     if data_dir.exists() {
         std::fs::remove_dir_all(data_dir).map_err(|e| format!("removing {}: {e}", data_dir.display()))?;
     }
-    schedule_self_delete()
+    if delete_exe {
+        schedule_self_delete()?;
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -288,7 +291,7 @@ mod tests {
 
         st.save(&data).unwrap();
         std::fs::write(wt.join("UserMissions").join("someone_else.blk"), b"keep").unwrap();
-        uninstall(&st, &data).unwrap();
+        uninstall(&st, &data, false).unwrap();
         assert!(!target.exists());
         assert!(!data.exists());
         assert!(wt.join("UserMissions").join("someone_else.blk").exists(), "foreign files untouched");

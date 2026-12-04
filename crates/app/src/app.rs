@@ -1054,7 +1054,7 @@ impl WtdApp {
             ui.monospace(self.data_dir.display().to_string());
             ui.horizontal(|ui| {
                 if ui.button(RichText::new(tr(lang, "yes_remove")).color(Color32::from_rgb(235, 90, 80))).clicked() {
-                    match store::uninstall(&self.st, &self.data_dir) {
+                    match store::uninstall(&self.st, &self.data_dir, true) {
                         Ok(()) => std::process::exit(0),
                         Err(e) => {
                             self.msg(Level::Err, trf(lang, "error", &[&e]));

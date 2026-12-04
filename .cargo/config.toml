@@ -2,3 +2,7 @@
 linker = "x86_64-w64-mingw32-gcc"
 # Static C runtime so the exe has no MinGW DLL dependencies.
 rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.x86_64-pc-windows-msvc]
+# Static C runtime: the exe runs without the Visual C++ redistributable.
+rustflags = ["-C", "target-feature=+crt-static"]

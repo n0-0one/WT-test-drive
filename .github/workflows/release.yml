@@ -1,0 +1,66 @@
+# Builds wt-test-drive.exe on Windows and publishes a GitHub release
+# whenever a tag like v0.1.0 is pushed. The tag must match the version in Cargo.toml.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Check tag matches Cargo.toml version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver=$(grep -m1 '^version' Cargo.toml | sed -E 's/^version *= *"([^"]+)".*/\1/')
+          if [ "$tag" != "$ver" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $ver in Cargo.toml"
+            exit 1
+          fi
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: cargo build --release --locked -p wt-test-drive
+
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          exe=target/release/wt-test-drive.exe
+          sum=$(sha256sum "$exe" | cut -d' ' -f1)
+          size=$(stat -c %s "$exe")
+          cat > notes.md <<NOTES
+          WT Test Drive ${GITHUB_REF_NAME}: a portable Windows app that sets up Ground, Naval, Air and Helicopter test drives (plus Air Duel and SAM Evasion) as War Thunder user missions.
+
+          **Alpha.** Tests pass on Windows in CI; missions are not yet confirmed in game. Please report what loads and what does not.
+
+          - Install: download \`wt-test-drive.exe\` and run it; there is no installer.
+          - Uninstall: Settings > Uninstall (removes the app's \`wtd_*.blk\` missions, \`%LOCALAPPDATA%\\WTTestDrive\` and the exe).
+          - Windows SmartScreen may warn because the exe is not code-signed: More info > Run anyway.
+
+          \`wt-test-drive.exe\`: ${size} bytes, SHA-256 \`${sum}\`
+
+          Built from commit ${GITHUB_SHA}. See the README for features, limits and how to verify in game.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$exe" --title "WT Test Drive ${GITHUB_REF_NAME} (alpha)" --notes-file notes.md --verify-tag

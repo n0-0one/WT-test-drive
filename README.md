@@ -101,6 +101,29 @@ Regenerate `assets/wtd.db` from a datamine checkout (needs `version`, `char.vrom
 cargo run --release -p wtd-datagen -- /path/to/War-Thunder-Datamine assets/wtd.db "gszabi99/War-Thunder-Datamine@<tag>"
 ```
 
+## Releasing a new version
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) on a Windows runner: it runs
+all tests, builds `wt-test-drive.exe` and publishes it as a release. The app's updater
+(**Settings → Check for updates**) looks for that release.
+
+1. In `Cargo.toml` (repository root) set `version = "0.1.1"` under `[workspace.package]`.
+2. Commit and push that change.
+3. Create and push a tag with the same number and a leading `v`:
+
+```bash
+git tag v0.1.1
+```
+
+```bash
+git push origin v0.1.1
+```
+
+4. Watch the run in the repository's **Actions** tab. When it is green, the release with the exe is under
+   **Releases**. If the tag does not match `Cargo.toml`, the run stops before building.
+
+Do not mark releases as pre-release: the updater asks GitHub for the latest full release.
+
 ## Verify in game
 
 1. Ground → any tank → map *Proving Ground* → Apply. Load `wtd_ground` from User missions: the tank
