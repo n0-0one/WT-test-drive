@@ -1,10 +1,13 @@
-# Builds wt-test-drive.exe on Windows and publishes a GitHub release
-# whenever a tag like v0.1.0 is pushed. The tag must match the version in Cargo.toml.
+# Builds wt-test-drive.exe on Windows and publishes a GitHub release.
+# Two ways to start it:
+# - Actions tab > Release > Run workflow: releases the version in Cargo.toml as tag v<version>
+# - pushing a tag like v0.1.0 (must match the version in Cargo.toml)
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -26,15 +29,26 @@ jobs:
           rustup default stable
           rustc --version
 
-      - name: Check tag matches Cargo.toml version
+      - name: Pick the release tag
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${GITHUB_REF_NAME#v}"
           ver=$(grep -m1 '^version' Cargo.toml | sed -E 's/^version *= *"([^"]+)".*/\1/')
-          if [ "$tag" != "$ver" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match version $ver in Cargo.toml"
-            exit 1
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            tag="$GITHUB_REF_NAME"
+            if [ "${tag#v}" != "$ver" ]; then
+              echo "::error::tag $tag does not match version $ver in Cargo.toml"
+              exit 1
+            fi
+          else
+            tag="v$ver"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "::error::release $tag already exists; raise the version in Cargo.toml first"
+              exit 1
+            fi
           fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
 
       - name: Test
         run: cargo test --workspace --locked
@@ -51,7 +65,7 @@ jobs:
           sum=$(sha256sum "$exe" | cut -d' ' -f1)
           size=$(stat -c %s "$exe")
           cat > notes.md <<NOTES
-          WT Test Drive ${GITHUB_REF_NAME}: a portable Windows app that sets up Ground, Naval, Air and Helicopter test drives (plus Air Duel and SAM Evasion) as War Thunder user missions.
+          WT Test Drive ${TAG}: a portable Windows app that sets up Ground, Naval, Air and Helicopter test drives (plus Air Duel and SAM Evasion) as War Thunder user missions.
 
           **Alpha.** Tests pass on Windows in CI; missions are not yet confirmed in game. Please report what loads and what does not.
 
@@ -63,4 +77,4 @@ jobs:
 
           Built from commit ${GITHUB_SHA}. See the README for features, limits and how to verify in game.
           NOTES
-          gh release create "$GITHUB_REF_NAME" "$exe" --title "WT Test Drive ${GITHUB_REF_NAME} (alpha)" --notes-file notes.md --verify-tag
+          gh release create "$TAG" "$exe" --target "$GITHUB_SHA" --title "WT Test Drive ${TAG} (alpha)" --notes-file notes.md

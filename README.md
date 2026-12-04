@@ -107,20 +107,16 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`) on a Wind
 all tests, builds `wt-test-drive.exe` and publishes it as a release. The app's updater
 (**Settings → Check for updates**) looks for that release.
 
-1. In `Cargo.toml` (repository root) set `version = "0.1.1"` under `[workspace.package]`.
-2. Commit and push that change.
-3. Create and push a tag with the same number and a leading `v`:
+The workflow file must be on the default branch (`main`) for the **Run workflow** button to appear.
 
-```bash
-git tag v0.1.1
-```
+1. In `Cargo.toml` (repository root) set `version = "0.1.1"` under `[workspace.package]` and commit it to `main`.
+2. On GitHub open the repository, click the **Actions** tab, pick **Release** in the left list, click
+   **Run workflow** (right side), keep branch `main`, click the green **Run workflow** button.
+3. Wait for the run to turn green (about 5–10 minutes). The release `v0.1.1` with `wt-test-drive.exe`
+   is then under **Releases** on the repository's main page. If that version was already released,
+   the run stops and asks you to raise the version.
 
-```bash
-git push origin v0.1.1
-```
-
-4. Watch the run in the repository's **Actions** tab. When it is green, the release with the exe is under
-   **Releases**. If the tag does not match `Cargo.toml`, the run stops before building.
+Alternatively push a tag `v0.1.1` that matches `Cargo.toml`; the same workflow runs.
 
 Do not mark releases as pre-release: the updater asks GitHub for the latest full release.
 
