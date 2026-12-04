@@ -6,10 +6,11 @@ use std::time::Duration;
 use wtd_core::datamine::{self, Source};
 use wtd_core::db::Db;
 
-const DATAMINE_RAW: &str = "https://raw.githubusercontent.com/gszabi99/War-Thunder-Datamine";
+pub const DATAMINE_RAW: &str = "https://raw.githubusercontent.com/gszabi99/War-Thunder-Datamine";
+const DATAMINE_REFS: &str = "https://github.com/gszabi99/War-Thunder-Datamine.git/info/refs?service=git-upload-pack";
 const MAX_FILE: u64 = 128 << 20;
 
-fn agent() -> ureq::Agent {
+pub fn agent() -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(180)))
@@ -19,7 +20,7 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+pub fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut resp = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
     resp.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| format!("{url}: {e}"))
 }
@@ -55,6 +56,55 @@ pub fn refresh_data(git_ref: &str, cache: &Path) -> Result<Db, String> {
     }
     crate::store::write_atomic(cache, &db.to_bytes()).map_err(|e| format!("saving {}: {e}", cache.display()))?;
     Ok(db)
+}
+
+/// Newest datamine builds per client.
+///
+/// The datamine tags every build with the game version. So far the Dev Server
+/// builds used an even minor version (2.58 = "Sky Odyssey" dev, 2.60 = "Eagle's Shadow"
+/// dev, 2.62 = "Spectre 35" dev) and live builds an odd one (2.57, 2.59, 2.61).
+/// That is an observed pattern, not a documented rule; a tag can be forced in Settings.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DatamineVersions {
+    pub live: Option<String>,
+    /// Only set when the newest dev build is newer than the newest live build.
+    pub dev: Option<String>,
+}
+
+pub fn parse_game_version(v: &str) -> Option<[u32; 4]> {
+    let mut it = v.split('.').map(|x| x.parse::<u32>().ok());
+    let r = [it.next()??, it.next()??, it.next()??, it.next()??];
+    it.next().is_none().then_some(r)
+}
+
+/// Classify the tags found in a git `info/refs` advertisement.
+pub fn classify_tags(advert: &str) -> DatamineVersions {
+    let mut live: Option<[u32; 4]> = None;
+    let mut dev: Option<[u32; 4]> = None;
+    for part in advert.split("refs/tags/").skip(1) {
+        let tag: String = part.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        let Some(v) = parse_game_version(&tag) else { continue };
+        let slot = if v[1] % 2 == 0 { &mut dev } else { &mut live };
+        if slot.is_none_or(|cur| v > cur) {
+            *slot = Some(v);
+        }
+    }
+    let fmt = |v: [u32; 4]| format!("{}.{}.{}.{}", v[0], v[1], v[2], v[3]);
+    let dev = match (dev, live) {
+        (Some(d), Some(l)) if d > l => Some(d),
+        (Some(d), None) => Some(d),
+        _ => None,
+    };
+    DatamineVersions { live: live.map(fmt), dev: dev.map(fmt) }
+}
+
+pub fn datamine_versions() -> Result<DatamineVersions, String> {
+    let body = get(&agent(), DATAMINE_REFS, 16 << 20)?;
+    let v = classify_tags(&String::from_utf8_lossy(&body));
+    if v.live.is_none() && v.dev.is_none() {
+        return Err("the datamine lists no version tags".into());
+    }
+    Ok(v)
 }
 
 #[derive(Debug, Clone)]
@@ -148,5 +198,16 @@ mod tests {
         assert_eq!(parse_version("v1.2.3-beta"), Some((1, 2, 3)));
         assert!(valid_ref("master") && valid_ref("2.61.0.65"));
         assert!(!valid_ref("../etc") && !valid_ref("a b") && !valid_ref(""));
+    }
+
+    #[test]
+    fn classifies_live_and_dev_tags() {
+        let adv = "0000 abc refs/tags/2.61.0.65\n0000 def refs/tags/2.61.0.9^{}\n0000 1 refs/tags/2.62.0.21\n0000 2 refs/tags/2.60.0.35\n0000 3 refs/tags/1.101.0.100\n0000 4 refs/heads/master\n";
+        let v = classify_tags(adv);
+        assert_eq!(v.live.as_deref(), Some("2.61.0.65"));
+        assert_eq!(v.dev.as_deref(), Some("2.62.0.21"));
+        // dev server closed: newest even build is older than live
+        let v = classify_tags("refs/tags/2.61.0.65\nrefs/tags/2.60.0.35\n");
+        assert_eq!(v.dev, None);
     }
 }

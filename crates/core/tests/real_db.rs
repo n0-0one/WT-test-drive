@@ -5,9 +5,30 @@ use wtd_core::blk;
 use wtd_core::db::{Db, Kind};
 use wtd_core::mission::{compose, AiSkill, Duel, SamSite, Setup};
 
+fn load_file(name: &str) -> Db {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets").join(name);
+    let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    Db::from_bytes(&bytes).expect("db loads")
+}
+
 fn load() -> Option<Db> {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/wtd.db");
-    std::fs::read(p).ok().map(|b| Db::from_bytes(&b).expect("db loads"))
+    Some(load_file("wtd-live.db"))
+}
+
+#[test]
+fn dev_db_has_dev_vehicles() {
+    let live = load_file("wtd-live.db");
+    let dev = load_file("wtd-dev.db");
+    assert!(dev.game_version.starts_with("2.62."), "{}", dev.game_version);
+    assert!(live.vehicle("f_35a").is_none());
+    assert!(dev.vehicle("f_35a").is_some_and(|v| v.shop));
+    for base in &dev.bases {
+        let kind = base.kind;
+        let vehicle = dev.vehicles.iter().find(|v| v.kind == kind && v.shop).unwrap().id.clone();
+        let s = Setup { kind, vehicle, base: base.id.clone(), ..Default::default() };
+        let out = compose(&dev, &s).unwrap_or_else(|e| panic!("dev {}: {e}", base.id));
+        blk::parse(&out.text).unwrap();
+    }
 }
 
 fn pick(db: &Db, kind: Kind) -> String {

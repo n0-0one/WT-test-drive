@@ -1,6 +1,6 @@
 # WT Test Drive
 
-A small, portable Windows app (Rust, one ~5.5 MB `.exe`) that sets up **Ground, Naval, Air and
+A small, portable Windows app (Rust, one ~6 MB `.exe`) that sets up **Ground, Naval, Air and
 Helicopter test drives** in War Thunder as user missions. Pick a vehicle, its loadout, targets, map and
 weather, press **Apply**, then load the `wtd_*` mission from **User missions** in the game's single-player missions menu.
 
@@ -35,7 +35,9 @@ Not affiliated with Gaijin Entertainment.
 | Experimental: indestructible player, rearm speed multiplier, aced crew, all modifications, unlimited ammo/fuel | done; untested in game |
 | Presets + share codes (`WTD1-…`) | done |
 | 12 UI languages (EN, RU, ZH, JA, KO, DE, ES, PL, PT-BR, TR, UK, AR); vehicle and map names from the game in each language | done; only EN and PL are hand-checked, Arabic shows unshaped letters (egui has no Arabic shaping) |
-| Four app styles + own background picture | done |
+| Vehicle pictures from the game files (downloaded on demand, cached) | done |
+| Live client and Dev Server client with separate data and folders | done |
+| Four app styles (Carbon, Midnight, Olive, Arctic) + own background picture | done |
 | Every Apply keeps a backup; **Undo last apply**; **Repair missions** rewrites all applied missions | done |
 | Vehicle data refresh from the datamine (branch or tag) without a new app build | done |
 | App self-update from GitHub releases of this repository | done; needs a release with a `wt-test-drive.exe` asset |
@@ -57,15 +59,25 @@ The ground bases keep Gaijin's import of `testFlight_template.blk` (target respa
 Value lists (environment, weather, AI skill, attack types) are the values seen across all 4880
 datamine missions.
 
-## Data and the dev server
+## Data, live client and Dev Server
 
-`assets/wtd.db` is built from datamine **2.61.0.65** (commit `872142b`), the live client as of
-2026-12-04. When the datamine publishes the next dev server build, either
+The app ships two databases and switches between them with the **Live / Dev server** control in the
+top bar:
 
-* in the app: **Settings → Vehicle data → Update vehicle data** with branch `master` (or the dev tag), or
-* rebuild the embedded data: check out the datamine and run the generator (below).
+| Client | Embedded data | Missions are written to |
+|---|---|---|
+| Live | datamine **2.61.0.65** | `<War Thunder>\UserMissions` |
+| Dev server ("Spectre 35", open 4–11 Dec 2026) | datamine **2.62.0.21** (F-35A, Su-35S, J-35, King George V, …) | `<Dev Server client>\UserMissions` |
 
-Dev-server vehicles do not exist in the live client; use data that matches the client you play.
+Set both folders in **Settings**. On start the app reads the datamine's tag list once and shows a
+**↑ version** chip when a newer build exists; **Settings → Update vehicle data** downloads it.
+Dev builds are recognised by the datamine's numbering: so far Dev Server builds used even minor
+versions (2.58, 2.60, 2.62) and live builds odd ones (2.59, 2.61). That is an observed pattern, so a tag
+can also be typed in by hand.
+
+Vehicle pictures are not inside the exe: they are downloaded from the datamine
+(`tex.vromfs.bin_u/{tanks,aircrafts,ships}/<id>.png`, fallback `atlases.vromfs.bin_u/units/<id>.png`)
+when a vehicle is shown, and cached in `%LOCALAPPDATA%\WTTestDrive\img`.
 
 ## Build
 
@@ -93,12 +105,12 @@ Tests (blk format, database, mission composer on all 53 real bases, apply/undo/r
 cargo test --workspace
 ```
 
-Regenerate `assets/wtd.db` from a datamine checkout (needs `version`, `char.vromfs.bin_u/config/`,
+Regenerate `assets/wtd-live.db` / `assets/wtd-dev.db` from a datamine checkout (needs `version`, `char.vromfs.bin_u/config/`,
 `lang.vromfs.bin_u/lang/units.csv`, `lang.vromfs.bin_u/lang/missions_locations.csv`,
 `mis.vromfs.bin_u/gamedata/missions/training/testflight/`):
 
 ```bash
-cargo run --release -p wtd-datagen -- /path/to/War-Thunder-Datamine assets/wtd.db "gszabi99/War-Thunder-Datamine@<tag>"
+cargo run --release -p wtd-datagen -- /path/to/War-Thunder-Datamine assets/wtd-live.db "gszabi99/War-Thunder-Datamine@<tag>"
 ```
 
 ## Releasing a new version

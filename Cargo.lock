@@ -2770,7 +2770,7 @@ dependencies = [
 
 [[package]]
 name = "wt-test-drive"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "image",
@@ -2784,7 +2784,7 @@ dependencies = [
 
 [[package]]
 name = "wtd-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "serde",
@@ -2793,7 +2793,7 @@ dependencies = [
 
 [[package]]
 name = "wtd-datagen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "wtd-core",
 ]

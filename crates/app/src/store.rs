@@ -10,7 +10,29 @@ use wtd_core::db::Db;
 use wtd_core::mission::{compose, Composed, Setup, FILE_PREFIX};
 
 pub const STATE_FILE: &str = "state.json";
-pub const DB_CACHE: &str = "wtd.db";
+/// Pre-0.2 single cache file; removed on start.
+pub const OLD_DB_CACHE: &str = "wtd.db";
+
+/// Which game client the missions and vehicle data are for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Client {
+    #[default]
+    Live,
+    /// The separate Dev Server client Gaijin publishes for major update tests.
+    Dev,
+}
+
+impl Client {
+    pub fn key(self) -> &'static str {
+        match self {
+            Client::Live => "live",
+            Client::Dev => "dev",
+        }
+    }
+    pub fn db_cache(self) -> String {
+        format!("wtd-{}.db", self.key())
+    }
+}
 const BACKUPS: &str = "backups";
 const MAX_JOURNAL: usize = 30;
 
@@ -30,18 +52,25 @@ pub struct JournalEntry {
 pub struct State {
     pub lang: usize,
     pub style: usize,
+    pub client: Client,
+    /// Live client install folder.
     pub wt_dir: Option<PathBuf>,
+    /// Dev Server client install folder.
+    pub wt_dir_dev: Option<PathBuf>,
     pub background: Option<PathBuf>,
     pub background_dim: f32,
     /// GitHub `owner/repo` that publishes app releases.
     pub update_repo: String,
-    /// Datamine git ref used by "Update vehicle data".
-    pub data_ref: String,
+    /// Datamine tag forced for "Update vehicle data" (empty = newest for the client).
+    pub data_ref_live: String,
+    pub data_ref_dev: String,
     /// Current setup per UI mode.
     pub setups: BTreeMap<String, Setup>,
     pub presets: Vec<(String, Setup)>,
-    /// Last applied setup per mission file (used by Repair).
+    /// Last applied setup per mission file (used by Repair), live client.
     pub applied: BTreeMap<String, Setup>,
+    /// Same for the Dev Server client.
+    pub applied_dev: BTreeMap<String, Setup>,
     pub journal: Vec<JournalEntry>,
 }
 
@@ -50,14 +79,18 @@ impl Default for State {
         Self {
             lang: 0,
             style: 0,
+            client: Client::Live,
             wt_dir: None,
+            wt_dir_dev: None,
             background: None,
             background_dim: 0.6,
             update_repo: "n0-0one/WT-test-drive".into(),
-            data_ref: "master".into(),
+            data_ref_live: String::new(),
+            data_ref_dev: String::new(),
             setups: BTreeMap::new(),
             presets: Vec::new(),
             applied: BTreeMap::new(),
+            applied_dev: BTreeMap::new(),
             journal: Vec::new(),
         }
     }
@@ -93,8 +126,36 @@ impl State {
         write_atomic(&dir.join(STATE_FILE), &json).map_err(|e| format!("saving settings: {e}"))
     }
 
+    pub fn wt_dir_for(&self, c: Client) -> Option<&PathBuf> {
+        match c {
+            Client::Live => self.wt_dir.as_ref(),
+            Client::Dev => self.wt_dir_dev.as_ref(),
+        }
+    }
+
+    pub fn set_wt_dir(&mut self, c: Client, p: Option<PathBuf>) {
+        match c {
+            Client::Live => self.wt_dir = p,
+            Client::Dev => self.wt_dir_dev = p,
+        }
+    }
+
+    fn applied_mut(&mut self) -> &mut BTreeMap<String, Setup> {
+        match self.client {
+            Client::Live => &mut self.applied,
+            Client::Dev => &mut self.applied_dev,
+        }
+    }
+
     pub fn missions_dir(&self) -> Result<PathBuf, String> {
-        let wt = self.wt_dir.as_ref().ok_or("War Thunder folder is not set")?;
+        self.missions_dir_for(self.client)
+    }
+
+    pub fn missions_dir_for(&self, c: Client) -> Result<PathBuf, String> {
+        let wt = self.wt_dir_for(c).ok_or(match c {
+            Client::Live => "War Thunder folder is not set",
+            Client::Dev => "War Thunder Dev Server folder is not set",
+        })?;
         if !paths::is_wt_dir(wt) {
             return Err(format!("{} does not look like a War Thunder folder (no aces.vromfs.bin)", wt.display()));
         }
@@ -123,7 +184,7 @@ impl State {
                 let _ = std::fs::remove_file(b);
             }
         }
-        self.applied.insert(composed.file_name.clone(), setup.clone());
+        self.applied_mut().insert(composed.file_name.clone(), setup.clone());
         Ok(composed)
     }
 
@@ -141,7 +202,15 @@ impl State {
                 if target.is_file() {
                     std::fs::remove_file(&target).map_err(|err| format!("removing {}: {err}", target.display()))?;
                 }
-                self.applied.remove(&e.file);
+                let dir = e.dir.clone();
+                for c in [Client::Live, Client::Dev] {
+                    if self.missions_dir_for(c).is_ok_and(|d| d == dir) {
+                        match c {
+                            Client::Live => self.applied.remove(&e.file),
+                            Client::Dev => self.applied_dev.remove(&e.file),
+                        };
+                    }
+                }
             }
         }
         Ok(Some(e.file))
@@ -152,7 +221,11 @@ impl State {
         let dir = self.missions_dir()?;
         let mut n = 0;
         let mut errors = Vec::new();
-        for (file, setup) in &self.applied {
+        let applied = match self.client {
+            Client::Live => &self.applied,
+            Client::Dev => &self.applied_dev,
+        };
+        for (file, setup) in applied {
             match compose(db, setup) {
                 Ok(c) => match write_atomic(&dir.join(file), c.text.as_bytes()) {
                     Ok(()) => n += 1,
@@ -167,12 +240,14 @@ impl State {
     /// Every mission file this app may have written, across every UserMissions folder it used.
     pub fn owned_files(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = self.journal.iter().map(|e| e.dir.clone()).collect();
-        if let Ok(d) = self.missions_dir() {
-            dirs.push(d);
+        for c in [Client::Live, Client::Dev] {
+            if let Ok(d) = self.missions_dir_for(c) {
+                dirs.push(d);
+            }
         }
         dirs.sort();
         dirs.dedup();
-        let mut names: Vec<String> = self.applied.keys().cloned().collect();
+        let mut names: Vec<String> = self.applied.keys().chain(self.applied_dev.keys()).cloned().collect();
         names.extend(self.journal.iter().map(|e| e.file.clone()));
         names.sort();
         names.dedup();
